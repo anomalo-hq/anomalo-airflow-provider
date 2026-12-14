@@ -31,14 +31,14 @@ If you define the connection outside the UI (Terraform, an `AIRFLOW_CONN_` envir
    ![table](https://github.com/anomalo-hq/anomalo-airflow-provider/blob/main/docs/table.png?raw=True)
    would be `public-bq.covid19_nyt.us_counties`
 
-   Pass the full `warehouse.schema.table` name, including the warehouse. Recent versions of the `anomalo` client, which this provider allows from 0.3.0, reject a name without the warehouse, such as `covid19_nyt.us_counties`.
+   Pass the full `warehouse.schema.table` name, including the warehouse. Recent versions of the `anomalo` client, which this provider requires, reject a name without the warehouse, such as `covid19_nyt.us_counties`.
 
 2. This package includes 3 different operators. You can find documentation for them on the operator code itself.
    1. Run checks Operator: `airflow.providers.anomalo.operators.anomalo.AnomaloRunCheckOperator`
    2. Job Sensor `airflow.providers.anomalo.sensors.anomalo.AnomaloJobCompleteSensor`
    3. Validate table checks: `airflow.providers.anomalo.operators.anomalo.AnomaloPassFailOperator`
 
-3. `run_date` on `AnomaloRunCheckOperator` and `AnomaloPassFailOperator` accepts a `date` or a `YYYY-MM-DD` string and is templated, so you can tie it to the DAG run instead of the worker's clock. For example, `run_date="{{ ds }}"` for the run's logical date, or `run_date="{{ macros.ds_add(ds, -2) }}"` for a table whose data settles after two days. Left empty, it defaults to the day before the worker's current date.
+3. `run_date` on `AnomaloRunCheckOperator` and `AnomaloPassFailOperator` accepts a `date` or a `YYYY-MM-DD` string and is templated, so you can tie it to the DAG run instead of the worker's clock. For example, `run_date="{{ ds }}"` for the run's logical date, or `run_date="{{ macros.ds_add(ds, -2) }}"` for a table whose data settles after two days. Left empty, it defaults to the day before the DAG run's scheduled time, so retries, cleared runs and backfills check the same day as the original run. A run with no data interval (an Airflow 3 manual run without a logical date) uses the day before the worker's current date.
 
 4. See `example_anomalo.py` for usage example
 

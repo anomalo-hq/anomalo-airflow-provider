@@ -15,15 +15,32 @@ def anomalo_today() -> date:
     return date.today() - timedelta(1)
 
 
-def resolve_run_date(run_date: Optional[Union[date, str]]) -> str:
+def default_run_date(context=None) -> date:
+    """The run date used when `run_date` is left empty.
+
+    The day before the DAG run's scheduled time, taken from the end of its data
+    interval (UTC). That is the run time on every timetable: on Airflow 3's
+    default `CronTriggerTimetable` the interval is a single point at the run
+    time, and on data-interval timetables (Airflow 2's default) it ends when the
+    run is due. Unlike the worker's clock, it stays the same when a run is
+    retried, cleared or backfilled. Runs without a data interval, such as an
+    Airflow 3 manual run with no logical date, fall back to `anomalo_today()`.
+    """
+    data_interval_end = (context or {}).get("data_interval_end")
+    if data_interval_end is None:
+        return anomalo_today()
+    return data_interval_end.date() - timedelta(1)
+
+
+def resolve_run_date(run_date: Optional[Union[date, str]], context=None) -> str:
     """Return the run date as a YYYY-MM-DD string.
 
     `run_date` is a template field, so it may arrive as a rendered string such
     as "2026-11-01" (for example from `{{ ds }}`) as well as a `date`. When it
-    is empty, fall back to `anomalo_today()`.
+    is empty, fall back to `default_run_date(context)`.
     """
     if not run_date:
-        return anomalo_today().strftime("%Y-%m-%d")
+        return default_run_date(context).strftime("%Y-%m-%d")
     if isinstance(run_date, date):
         return run_date.strftime("%Y-%m-%d")
     try:
@@ -52,7 +69,8 @@ class AnomaloCheckRunResultOperator(BaseOperator):
       1. job_id
       2. xcom_job_id_task (and optional xcom_job_id_key)
       3. run_date
-    If none are specified, defaults to evaluating the day before the worker's current date.
+    If none are specified, defaults to evaluating the day before the DAG run's scheduled time
+    (see `default_run_date`).
     """
 
     template_fields = ("run_date",)
@@ -83,7 +101,7 @@ class AnomaloCheckRunResultOperator(BaseOperator):
         my_job_id = (
             self.job_id
             or self._get_job_id_from_xcom(context)
-            or self._get_job_id_from_run_date()
+            or self._get_job_id_from_run_date(context)
         )
         results = self.api_client.get_run_result(job_id=my_job_id)
 
@@ -100,8 +118,8 @@ class AnomaloCheckRunResultOperator(BaseOperator):
         )
         return job_id
 
-    def _get_job_id_from_run_date(self):
-        run_date = resolve_run_date(self.run_date)
+    def _get_job_id_from_run_date(self, context=None):
+        run_date = resolve_run_date(self.run_date, context)
         table_id = self.api_client.get_table_information(table_name=self.table_name)[
             "id"
         ]
@@ -129,7 +147,8 @@ class AnomaloPassFailOperator(AnomaloCheckRunResultOperator):
       1. job_id
       2. xcom_job_id_task (and optional xcom_job_id_key)
       3. run_date
-    If none are specified, defaults to evaluating the day before the worker's current date.
+    If none are specified, defaults to evaluating the day before the DAG run's scheduled time
+    (see `default_run_date`).
     """
 
     def __init__(
@@ -184,7 +203,7 @@ class AnomaloRunCheckOperator(BaseOperator):
     :param table_name: the full name of the table in Anomalo.
     :param run_date: (Optional) the day to run the checks on, as a `date` or a YYYY-MM-DD string.
         Templated, so `"{{ ds }}"` or `"{{ macros.ds_add(ds, -2) }}"` work. If not specified,
-        checks run for the day before the worker's current date.
+        checks run for the day before the DAG run's scheduled time (see `default_run_date`).
     :param check_ids: (Optional) the ids of the checks to run. If not specified, all checks will be run, except DataFreshness and DataVolume.
     :param anomalo_conn_id: (Optional) The connection ID used to connect to Anomalo.
     """
@@ -209,7 +228,7 @@ class AnomaloRunCheckOperator(BaseOperator):
     def execute(self, context):
         api_client = AnomaloHook(anomalo_conn_id=self.anomalo_conn_id).get_client()
 
-        run_date_str = resolve_run_date(self.run_date)
+        run_date_str = resolve_run_date(self.run_date, context)
 
         table_id = api_client.get_table_information(table_name=self.table_name)["id"]
         run = api_client.run_checks(
