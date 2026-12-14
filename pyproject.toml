@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "apache-airflow-providers-anomalo"
-version = "0.4.0"
+version = "0.4.1"
 description = "An Apache Airflow provider for Anomalo"
 license = "Apache-2.0"
 authors = ["Anomalo <opensource@anomalo.com>"]
@@ -17,7 +17,7 @@ packages = [{include = "airflow", from = "src"}]
 
 [tool.poetry.dependencies]
 python = ">=3.9,<3.15"
-anomalo = ">=0.17.0"
+anomalo = ">=0.58.1"
 
 [tool.pytest.ini_options]
 addopts = [

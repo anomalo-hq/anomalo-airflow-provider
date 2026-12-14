@@ -9,6 +9,7 @@ from airflow.providers.anomalo.operators.anomalo import (
     AnomaloRunCheckOperator,
     AnomaloCheckRunResultOperator,
     anomalo_today,
+    default_run_date,
     resolve_run_date,
 )
 
@@ -187,3 +188,42 @@ def test_run_date_renders_through_airflow_templating():
     assert resolve_run_date(logical_day.run_date) == "2026-11-03"
     # A date passed directly is left alone by templating.
     assert fixed.run_date == date(2026, 10, 1)
+
+
+def test_default_run_date_is_the_day_before_the_data_interval_end():
+    import pendulum
+
+    context = {"data_interval_end": pendulum.datetime(2026, 11, 30, 1, tz="UTC")}
+    assert default_run_date(context) == date(2026, 11, 29)
+
+
+@pytest.mark.parametrize("context", [None, {}, {"data_interval_end": None}])
+def test_default_run_date_without_a_data_interval_uses_anomalo_today(context):
+    assert default_run_date(context) == anomalo_today()
+
+
+def test_empty_run_date_comes_from_the_dag_run_not_the_worker_clock(mocker):
+    import pendulum
+
+    mock_hook = mocker.patch("airflow.providers.anomalo.operators.anomalo.AnomaloHook")
+    mock_client = mock_hook.return_value.get_client.return_value = mocker.MagicMock()
+    mock_client.get_table_information.return_value = {"id": "foo_id"}
+    mock_client.run_checks.return_value = {"run_checks_job_id": "anomalo_job_id"}
+    mock_client.get_check_intervals.return_value = [
+        {"latest_run_checks_job_id": "anomalo_job_id"}
+    ]
+    mock_client.get_run_result.return_value = {"check_runs": []}
+    # A rerun long after the original run still checks the original day.
+    context = {"data_interval_end": pendulum.datetime(2024, 3, 5, 1, tz="UTC")}
+
+    AnomaloRunCheckOperator(table_name="foo", task_id="run").execute(context)
+    mock_client.run_checks.assert_called_with(
+        table_id="foo_id", interval_id="2024-03-04", check_ids=None
+    )
+
+    AnomaloPassFailOperator(table_name="foo", must_pass=[], task_id="check").execute(
+        context
+    )
+    mock_client.get_check_intervals.assert_called_with(
+        table_id="foo_id", start="2024-03-04", end=None
+    )

@@ -35,7 +35,7 @@ class AnomaloHook(BaseHook):
 
         return {
             "api_token": PasswordField(
-                lazy_gettext("API secret token", widget=BS3PasswordFieldWidget())
+                lazy_gettext("API secret token"), widget=BS3PasswordFieldWidget()
             ),
         }
 

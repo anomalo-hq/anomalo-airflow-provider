@@ -53,3 +53,13 @@ def test_get_conn_without_a_token_raises(mocker):
 
     with pytest.raises(AirflowException, match="no API token"):
         hook.get_conn()
+
+
+def test_connection_form_masks_the_api_token():
+    pytest.importorskip("flask_appbuilder")
+    from flask_appbuilder.fieldwidgets import BS3PasswordFieldWidget
+
+    field = AnomaloHook.get_connection_form_widgets()["api_token"]
+
+    assert isinstance(field.kwargs["widget"], BS3PasswordFieldWidget)
+    assert str(field.args[0]) == "API secret token"
